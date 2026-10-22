@@ -41,7 +41,7 @@ public function me(Request $request)
     $user = User::create([
         'name'     => $request->name,
         'email'    => $request->email,
-        'password' => Hash::make($request->password),
+        'password' =>$request->password,
     ]);
 
     $token = $user->createToken('auth_token')->plainTextToken;
@@ -69,10 +69,8 @@ public function me(Request $request)
         ], 422);
     }
 
-    // 1. البحث عن المستخدم بالبريد
     $user = User::where('email', $request->email)->first();
 
-    // 2. التحقق من كلمة المرور بدون تفعيل Sessions
     if (!$user || !Hash::check($request->password, $user->password)) {
         return response()->json([
             'success' => false,
@@ -80,7 +78,6 @@ public function me(Request $request)
         ], 401);
     }
 
-    // 3. إنشاء التوكن الخاص بـ Sanctum
     $token = $user->createToken('ApiAccessToken')->plainTextToken;
 
     return response()->json([
@@ -103,7 +100,6 @@ public function index()
 
 public function logout(Request $request)
 {
-    // حذف التوكن الحالي الخاص بالمستخدم في Sanctum
     $request->user()->currentAccessToken()->delete();
 
     return response()->json([

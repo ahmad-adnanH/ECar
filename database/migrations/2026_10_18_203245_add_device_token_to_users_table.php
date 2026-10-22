@@ -9,16 +9,14 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
-
-            $table->string('status')->default('active')->after('email');
-           
+            $table->string('device_token')->nullable()->after('password'); // تخزين توكن الهاتف للإشعارات
         });
     }
 
     public function down(): void
     {
         Schema::table('users', function (Blueprint $table) {
-            $table->dropColumn('status');
+            $table->dropColumn('device_token');
         });
     }
 };

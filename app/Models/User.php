@@ -1,25 +1,26 @@
 <?php
-// حدث مشكلة واستعنت بال Ai
 
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Laravel\Sanctum\HasApiTokens;
+use Laravel\Passport\HasApiTokens;
 
 class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, Notifiable;
 
-
     protected $fillable = [
-        'name',
+        'full_name',
+        'phone',
         'email',
         'password',
+        'status',
+        'device_token',
     ];
-
 
     protected $hidden = [
         'password',
@@ -31,15 +32,21 @@ class User extends Authenticatable
         'password' => 'hashed',
     ];
 
-
-    public function bookings(): HasMany
+    // علاقة المستخدم بالسيارات
+    public function vehicles(): HasMany
     {
-        return $this->hasMany(Booking::class);
+        return $this->hasMany(Vehicle::class);
     }
 
-  
-    public function reviews(): HasMany
+    // علاقة المستخدم بالحجوزات
+    public function reservations(): HasMany
     {
-        return $this->hasMany(Review::class);
+        return $this->hasMany(Reservation::class);
+    }
+
+    // علاقة المستخدم بالمحفظة (كل مستخدم له محفظة واحدة)
+    public function wallet(): HasOne
+    {
+        return $this->hasOne(Wallet::class);
     }
 }

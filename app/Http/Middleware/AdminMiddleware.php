@@ -10,10 +10,10 @@ class AdminMiddleware
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $request->user() || ! $request->user()->isAdmin()) {
-            abort(403, 'غير مصرح لك بالوصول إلى هذه الصفحة.');
+        if ($request->user() && $request->user()->is_admin) {
+            return $next($request);
         }
 
-        return $next($request);
+        abort(403, 'غير مصرح لك بالدخول لهذه الصفحة، هذه الصلاحية للأدمن فقط.');
     }
 }

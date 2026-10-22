@@ -8,7 +8,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Support\Facades\Auth;
-class CheckUserStatus
+class CheckUserStutus
 {
     public function handle(Request $request, Closure $next): Response
     {

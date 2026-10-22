@@ -4,17 +4,17 @@ use App\Models\User;
 
 return [
 
-    'guards' => [
-    'web' => [
-        'driver' => 'session',
-        'provider' => 'users',
-    ],
+'guards' => [
+        'web' => [
+            'driver' => 'session',
+            'provider' => 'users',
+        ],
 
-    'api' => [
-        'driver' => 'passport',
-        'provider' => 'users',
+        'api' => [
+            'driver' => 'passport', // تم التعديل هنا
+            'provider' => 'users',
+        ],
     ],
-],
 
     /*
     |--------------------------------------------------------------------------
