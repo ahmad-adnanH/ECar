@@ -16,13 +16,12 @@ class ReviewResource extends JsonResource
             'created_at' => $this->created_at->toDateTimeString(),
             'user'       => [
                 'id'   => $this->user->id,
-                'name' => $this->user->name,
+                'name' => $this->user->full_name ?? $this->user->name,
             ],
-            'hall'       => [
-                'id'   => $this->hall->id,
-                'name' => $this->hall->name,
+            'station'    => [
+                'id'   => $this->station->id,
+                'name' => $this->station->name,
             ],
-            'booking_id' => $this->booking_id,
         ];
     }
 }

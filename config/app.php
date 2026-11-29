@@ -65,8 +65,7 @@ return [
     |
     */
 
-    'timezone' => 'UTC',
-
+'timezone' => env('APP_TIMEZONE', 'Asia/Damascus'),
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

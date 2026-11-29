@@ -17,7 +17,7 @@ class Payment extends Model
 
     public function session()
     {
-        return $this->belongsTo(ChargingSession::class);
+        return $this->belongsTo(ChargingSession::class, 'session_id');
     }
 
     public function user()

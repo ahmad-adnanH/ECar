@@ -26,9 +26,28 @@ class AuthenticatedSessionController extends Controller
     {
         $request->authenticate();
 
+        $user = Auth::user();
+
+        if ($user && $user->status !== 'active') {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->route('login')->with('error', 'حسابك غير مفعل أو موقوف حالياً.');
+        }
+
         $request->session()->regenerate();
 
-        return redirect()->intended(route('dashboard', absolute: false));
+        $isAdminOrStaff = $user && (
+            ((int) $user->getRawOriginal('is_admin') >= 1) ||
+            in_array($user->email, ['admin@ecar.com', 'ecarsy2030@gmail.com']) ||
+            (method_exists($user, 'hasAnyRole') && $user->hasAnyRole(['super-admin', 'station-manager', 'support-staff'])) ||
+            (method_exists($user, 'roles') && $user->roles()->where('name', '!=', 'ev-user')->exists())
+        );
+
+        return $isAdminOrStaff
+            ? redirect()->intended(route('dashboard', absolute: false))
+            : redirect()->route('user.portal');
     }
 
     /**
