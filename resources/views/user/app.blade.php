@@ -22,6 +22,13 @@
     \Carbon\Carbon::setLocale('ar');
     $damascusNow = \Carbon\Carbon::now('Asia/Damascus');
 
+    // جلب التسعيرة الديناميكية الحالية (تتحدث تلقائياً عند تعديل المشرف العام)
+    $automationService = app(\App\Services\ChargingAutomationService::class);
+    $pricingSettings   = $automationService->getPricingSettings();
+    $acPriceSyp        = (float) ($pricingSettings->ac_price_syp ?? 2500);
+    $dcPriceSyp        = (float) ($pricingSettings->dc_price_syp ?? 4000);
+    $overstayFeeSyp    = (float) ($pricingSettings->overstay_fee_syp ?? 0);
+
     $page = request('page', (request()->has('vehicle_id') || request()->has('station_id')) ? 'booking' : 'map');
 
     $myNotifications = \App\Models\Notification::where('user_id', $user->id)->latest()->get();
@@ -289,8 +296,8 @@
 
                 <select name="filter_type" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white outline-none">
                     <option value="">كل أنواع الشحن (AC / DC)</option>
-                    <option value="AC" {{ request('filter_type') == 'AC' ? 'selected' : '' }}>AC (2,500 ل.س/kWh)</option>
-                    <option value="DC" {{ request('filter_type') == 'DC' ? 'selected' : '' }}>DC سريع (4,000 ل.س/kWh)</option>
+                    <option value="AC" {{ request('filter_type') == 'AC' ? 'selected' : '' }}>AC ({{ number_format($acPriceSyp) }} ل.س/kWh)</option>
+                    <option value="DC" {{ request('filter_type') == 'DC' ? 'selected' : '' }}>DC سريع ({{ number_format($dcPriceSyp) }} ل.س/kWh)</option>
                 </select>
 
                 <label class="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-slate-300 cursor-pointer">
@@ -445,16 +452,28 @@
                         ⚠️ لا توجد شواحن متاحة حالياً في هذه المحطة تتوافق مع مقبس أو قدرة سيارتك.
                     </div>
                 @else
+                    @php
+                        $selectedBookingVehicle = $vehicles->firstWhere('id', (int) request('vehicle_id'));
+                    @endphp
                     <form method="POST" action="{{ route('user.reservations.store') }}" class="space-y-4 text-xs pt-4 border-t border-slate-800">
                         @csrf
                         <input type="hidden" name="vehicle_id" value="{{ request('vehicle_id') }}">
 
                         <div>
                             <label class="block text-emerald-400 mb-1.5 font-bold">3. الشواحن المتوافقة المتاحة (تم اختيار الأول تلقائياً ويمكنك تغييره)</label>
-                            <select name="charger_id" required class="w-full bg-slate-950 border border-emerald-500/40 rounded-xl px-3.5 py-2.5 text-white outline-none">
+                            <select id="booking_charger_id" name="charger_id" required class="w-full bg-slate-950 border border-emerald-500/40 rounded-xl px-3.5 py-2.5 text-white outline-none">
                                 @foreach($compatibleChargers as $ch)
-                                    <option value="{{ $ch->id }}" {{ ($autoSelectedCharger && $autoSelectedCharger->id == $ch->id) ? 'selected' : '' }}>
-                                        شاحن {{ $ch->code }} — ({{ $ch->type }} | {{ $ch->max_power_kw }} kW | {{ $ch->type === 'AC' ? '2,500' : '4,000' }} ل.س/kWh)
+                                    @php
+                                        $chUnitPrice = method_exists($automationService, 'getUnitPriceForCharger')
+                                            ? (float) $automationService->getUnitPriceForCharger($ch)
+                                            : ($ch->type === 'AC' ? $acPriceSyp : $dcPriceSyp);
+                                    @endphp
+                                    <option value="{{ $ch->id }}"
+                                            data-type="{{ $ch->type }}"
+                                            data-power="{{ (float) $ch->max_power_kw }}"
+                                            data-price="{{ $chUnitPrice }}"
+                                            {{ ($autoSelectedCharger && $autoSelectedCharger->id == $ch->id) ? 'selected' : '' }}>
+                                        شاحن {{ $ch->code }} — ({{ $ch->type }} | {{ $ch->max_power_kw }} kW | {{ number_format($chUnitPrice) }} ل.س/kWh)
                                     </option>
                                 @endforeach
                             </select>
@@ -463,11 +482,11 @@
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-slate-300 mb-1.5">نسبة البطارية الحالية Current SOC (%)</label>
-                                <input type="number" name="current_soc" min="0" max="99" value="{{ old('current_soc', 20) }}" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white outline-none">
+                                <input id="booking_current_soc" type="number" name="current_soc" min="0" max="99" value="{{ old('current_soc', 20) }}" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white outline-none">
                             </div>
                             <div>
                                 <label class="block text-slate-300 mb-1.5">النسبة المستهدفة Target SOC (%)</label>
-                                <input type="number" name="target_soc" min="1" max="100" value="{{ old('target_soc', 80) }}" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white outline-none">
+                                <input id="booking_target_soc" type="number" name="target_soc" min="1" max="100" value="{{ old('target_soc', 80) }}" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white outline-none">
                             </div>
                         </div>
 
@@ -478,18 +497,166 @@
                             </div>
                             <div>
                                 <label class="block text-slate-300 mb-1.5">وقت البدء (بتوقيت دمشق)</label>
-                                <input type="time" name="start_time" value="{{ old('start_time', $damascusNow->format('H:i')) }}" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white outline-none">
+                                <input id="booking_start_time" type="time" name="start_time" value="{{ old('start_time', $damascusNow->format('H:i')) }}" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white outline-none">
                             </div>
+                        </div>
+
+                        <!-- بطاقة الملخص التقديري الفوري (مربوطة بالتسعيرة الديناميكية للنظام) -->
+                        <div class="bg-slate-950 border border-emerald-500/30 rounded-2xl p-4 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                                <span class="font-extrabold text-emerald-400">📊 الملخص التقديري للشحن قبل التأكيد</span>
+                                <span id="est_unit_price_badge" class="text-[11px] bg-slate-900 border border-slate-800 text-slate-300 px-2.5 py-1 rounded-lg font-bold">
+                                    التعرفة الحالية: -- ل.س/kWh
+                                </span>
+                            </div>
+
+                            <div id="est_error_box" class="hidden bg-rose-950/70 border border-rose-500/40 text-rose-200 px-3 py-2 rounded-xl text-[11px] font-bold"></div>
+
+                            <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-center">
+                                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                                    <div class="text-[10px] text-slate-400">التكلفة التقريبية</div>
+                                    <div id="est_cost" class="font-black text-amber-400 text-sm mt-1">-- ل.س</div>
+                                </div>
+                                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                                    <div class="text-[10px] text-slate-400">الطاقة المطلوبة</div>
+                                    <div id="est_energy" class="font-black text-cyan-400 text-sm mt-1">-- kWh</div>
+                                </div>
+                                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                                    <div class="text-[10px] text-slate-400">المدة التقديرية</div>
+                                    <div id="est_duration" class="font-black text-emerald-400 text-sm mt-1">-- دقيقة</div>
+                                </div>
+                                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                                    <div class="text-[10px] text-slate-400">الانتهاء المتوقع</div>
+                                    <div id="est_end_time" class="font-black text-white text-sm mt-1">--:--</div>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1">
+                                <span id="est_power_info" class="text-slate-400">القدرة الفعلية: -- kW</span>
+                                <span id="est_wallet_status" class="font-bold"></span>
+                            </div>
+
+                            <p class="text-[10px] text-slate-500 leading-relaxed">
+                                * التكلفة والمدة تقديريتان بناءً على التسعيرة الحالية المعتمدة من الإدارة، وتُحتسب الفاتورة النهائية وفق الطاقة المستهلكة فعلياً أثناء الجلسة@if($overstayFeeSyp > 0) (غرامة التأخير بعد مهلة السماح 10 دقائق: {{ number_format($overstayFeeSyp) }} ل.س لكل 5 دقائق)@endif.
+                            </p>
                         </div>
 
                         <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black py-3 rounded-xl transition">
                             تأكيد الحجز الآن ⚡
                         </button>
                     </form>
+
+                    <script>
+                        (function () {
+                            const vehicle = {
+                                battery: {{ (float) ($selectedBookingVehicle->battery_capacity ?? 0) }},
+                                acMax: {{ (float) ($selectedBookingVehicle->ac_max ?? 0) }},
+                                dcMax: {{ (float) ($selectedBookingVehicle->dc_max ?? 0) }}
+                            };
+                            const walletBalance = {{ (float) ($wallet->balance ?? 0) }};
+
+                            const chargerSelect   = document.getElementById('booking_charger_id');
+                            const currentSocInput = document.getElementById('booking_current_soc');
+                            const targetSocInput  = document.getElementById('booking_target_soc');
+                            const startTimeInput  = document.getElementById('booking_start_time');
+
+                            const costEl       = document.getElementById('est_cost');
+                            const energyEl     = document.getElementById('est_energy');
+                            const durationEl   = document.getElementById('est_duration');
+                            const endTimeEl    = document.getElementById('est_end_time');
+                            const unitBadgeEl  = document.getElementById('est_unit_price_badge');
+                            const powerInfoEl  = document.getElementById('est_power_info');
+                            const walletEl     = document.getElementById('est_wallet_status');
+                            const errorBoxEl   = document.getElementById('est_error_box');
+
+                            const fmt = new Intl.NumberFormat('en-US');
+
+                            function formatEndTime(startStr, addMin) {
+                                if (!startStr || !startStr.includes(':')) return '--:--';
+                                const parts = startStr.split(':').map(Number);
+                                if (isNaN(parts[0]) || isNaN(parts[1])) return '--:--';
+                                const total = (parts[0] * 60) + parts[1] + addMin;
+                                const nextDay = total >= 1440;
+                                const wrapped = ((total % 1440) + 1440) % 1440;
+                                const hh = String(Math.floor(wrapped / 60)).padStart(2, '0');
+                                const mm = String(wrapped % 60).padStart(2, '0');
+                                return `${hh}:${mm}` + (nextDay ? ' (+1)' : '');
+                            }
+
+                            function updateEstimate() {
+                                const opt = chargerSelect.options[chargerSelect.selectedIndex];
+                                if (!opt) return;
+
+                                const chargerType  = opt.dataset.type || 'AC';
+                                const chargerPower = parseFloat(opt.dataset.power || '0');
+                                const unitPrice    = parseFloat(opt.dataset.price || '0');
+
+                                unitBadgeEl.textContent = `التعرفة الحالية (${chargerType}): ${fmt.format(Math.round(unitPrice))} ل.س/kWh`;
+
+                                const currentSoc = parseFloat(currentSocInput.value);
+                                const targetSoc  = parseFloat(targetSocInput.value);
+
+                                if (isNaN(currentSoc) || isNaN(targetSoc) || currentSoc < 0 || currentSoc > 99 || targetSoc < 1 || targetSoc > 100 || targetSoc <= currentSoc) {
+                                    errorBoxEl.textContent = 'يرجى إدخال نسبة مستهدفة (Target SOC) أعلى من نسبة البطارية الحالية (Current SOC).';
+                                    errorBoxEl.classList.remove('hidden');
+                                    costEl.textContent     = '-- ل.س';
+                                    energyEl.textContent   = '-- kWh';
+                                    durationEl.textContent = '-- دقيقة';
+                                    endTimeEl.textContent  = '--:--';
+                                    walletEl.textContent   = '';
+                                    return;
+                                }
+
+                                const vehicleMaxPower = chargerType === 'AC' ? vehicle.acMax : vehicle.dcMax;
+                                const actualPower = Math.min(chargerPower, vehicleMaxPower);
+
+                                if (actualPower <= 0 || vehicle.battery <= 0) {
+                                    errorBoxEl.textContent = 'تعذر حساب التقدير لأن بيانات قدرة الشحن أو البطارية غير صالحة.';
+                                    errorBoxEl.classList.remove('hidden');
+                                    return;
+                                }
+
+                                errorBoxEl.classList.add('hidden');
+
+                                const socDiff = targetSoc - currentSoc;
+                                const rawEnergy = (vehicle.battery * socDiff) / 100;
+                                const requiredEnergy = Math.round(rawEnergy * 100) / 100;
+                                const durationMin = Math.ceil((rawEnergy / actualPower) * 60);
+                                const estimatedCost = Math.round(requiredEnergy * unitPrice);
+
+                                const hours = Math.floor(durationMin / 60);
+                                const remMin = durationMin % 60;
+                                const durationLabel = hours > 0 ? `${durationMin} د (${hours}س ${remMin}د)` : `${durationMin} دقيقة`;
+
+                                costEl.textContent      = `${fmt.format(estimatedCost)} ل.س`;
+                                energyEl.textContent    = `${requiredEnergy} kWh`;
+                                durationEl.textContent  = durationLabel;
+                                endTimeEl.textContent   = formatEndTime(startTimeInput.value, durationMin);
+                                powerInfoEl.textContent = `القدرة الفعلية للشحن: ${actualPower} kW`;
+
+                                if (walletBalance >= estimatedCost) {
+                                    walletEl.className = 'font-bold text-emerald-400';
+                                    walletEl.textContent = `✅ رصيد المحفظة كافٍ (المتبقي المتوقع: ${fmt.format(Math.round(walletBalance - estimatedCost))} ل.س)`;
+                                } else {
+                                    walletEl.className = 'font-bold text-amber-400';
+                                    walletEl.textContent = `⚠️ رصيد المحفظة (${fmt.format(Math.round(walletBalance))} ل.س) أقل من التكلفة — يمكنك الدفع نقداً أو تعبئة المحفظة`;
+                                }
+                            }
+
+                            [chargerSelect, currentSocInput, targetSocInput, startTimeInput].forEach(el => {
+                                if (el) {
+                                    el.addEventListener('input', updateEstimate);
+                                    el.addEventListener('change', updateEstimate);
+                                }
+                            });
+
+                            updateEstimate();
+                        })();
+                    </script>
                 @endif
             @else
                 <div class="bg-slate-950 border border-slate-800 p-4 rounded-xl text-xs text-slate-400 text-center">
-                    اختر المركبة والمحطة في الأعلى لإظهار الشواحن المتوافقة وحساب الطاقة والوقت تلقائياً.
+                    اختر المركبة والمحطة في الأعلى لإظهار الشواحن المتوافقة وحساب الطاقة والوقت والتكلفة التقريبية تلقائياً.
                 </div>
             @endif
         </div>

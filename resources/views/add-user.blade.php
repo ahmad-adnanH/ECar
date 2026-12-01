@@ -1,12 +1,17 @@
 @extends('layouts.panel')
 @section('title', 'إضافة مستخدم أو مدير محطة - ECar')
-@section('header', '➕ إضافة حساب جديد وتحديد الصلاحية والمحطة')
+@section('header', '➕ إضافة حساب جديد وتحديد الدور والصلاحيات')
 
 @section('content')
+@php
+    $selectedRole = old('role_name', 'ev-user');
+    $rolePermissionsMap = collect($roles ?? [])->mapWithKeys(fn ($r) => [$r->name => $r->permissions])->toArray();
+@endphp
+
 <div class="max-w-2xl mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-xl">
     <div class="border-b border-slate-800 pb-3">
-        <h3 class="font-bold text-sm text-white">بيانات الحساب الجديد (بواسطة السوبر أدمن)</h3>
-        <p class="text-xs text-slate-400 mt-0.5">عند اختيار "مدير محطة"، يجب تحديد المحطة التي سيتولى إدارتها حصرياً</p>
+        <h3 class="font-bold text-sm text-white">بيانات الحساب الجديد (مربوط بنظام RBAC)</h3>
+        <p class="text-xs text-slate-400 mt-0.5">تتغير الصلاحيات الممنوحة للحساب تلقائياً بحسب الدور المختار، وعند اختيار «مدير محطة» يجب تحديد المحطة المخصصة له حصرياً</p>
     </div>
 
     <form method="POST" action="{{ route('users.store') }}" class="space-y-4 text-xs">
@@ -42,12 +47,14 @@
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800">
             <div>
-                <label class="block text-slate-300 mb-1.5 font-semibold">نوع الصلاحية في النظام</label>
-                <select name="role_type" id="roleSelect" onchange="toggleStationSelect()" required
+                <label class="block text-slate-300 mb-1.5 font-semibold">الدور الوظيفي في النظام (RBAC Role)</label>
+                <select name="role_name" id="roleSelect" onchange="updateRoleUI()" required
                     class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-emerald-500">
-                    <option value="0" {{ old('role_type') == '0' ? 'selected' : '' }}>🚗 مستخدم عادي (سائق)</option>
-                    <option value="1" {{ old('role_type') == '1' ? 'selected' : '' }}>🛠️ مدير محطة محددة</option>
-                    <option value="2" {{ old('role_type') == '2' ? 'selected' : '' }}>👑 مشرف عام (Super Admin - جميع المحطات)</option>
+                    @foreach($roles as $role)
+                        <option value="{{ $role->name }}" {{ $selectedRole === $role->name ? 'selected' : '' }}>
+                            {{ $role->label }}
+                        </option>
+                    @endforeach
                 </select>
             </div>
 
@@ -65,6 +72,17 @@
             </div>
         </div>
 
+        <!-- معاينة حية للصلاحيات المرتبطة بالدور المختار -->
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-bold text-emerald-400">🔐 الصلاحيات الفعلية لهذا الدور (<span id="rolePermCount">0</span>):</span>
+                @if(\Illuminate\Support\Facades\Route::has('roles.page'))
+                    <a href="{{ route('roles.page') }}" class="text-[11px] text-cyan-400 hover:underline font-semibold">تعديل صلاحيات الأدوار ←</a>
+                @endif
+            </div>
+            <div id="rolePermissionsList" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
         <div class="flex items-center justify-end gap-3 pt-4">
             <a href="{{ route('users.page') }}" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2.5 rounded-xl font-bold">إلغاء</a>
             <button type="submit" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-6 py-2.5 rounded-xl transition">
@@ -75,11 +93,14 @@
 </div>
 
 <script>
-    function toggleStationSelect() {
+    const rolePermissionsMap = @json($rolePermissionsMap);
+
+    function updateRoleUI() {
         const role = document.getElementById('roleSelect').value;
         const wrapper = document.getElementById('stationSelectWrapper');
         const input = document.getElementById('stationSelectInput');
-        if (role === '1') {
+
+        if (role === 'station-manager') {
             wrapper.style.display = 'block';
             input.setAttribute('required', 'required');
         } else {
@@ -87,7 +108,30 @@
             input.removeAttribute('required');
             input.value = '';
         }
+
+        const perms = rolePermissionsMap[role] || [];
+        const listEl = document.getElementById('rolePermissionsList');
+        const countEl = document.getElementById('rolePermCount');
+
+        countEl.textContent = perms.length;
+        listEl.innerHTML = '';
+
+        if (perms.length === 0) {
+            const empty = document.createElement('span');
+            empty.className = 'text-slate-500 text-[11px]';
+            empty.textContent = 'لا توجد صلاحيات مضافة لهذا الدور حالياً.';
+            listEl.appendChild(empty);
+            return;
+        }
+
+        perms.forEach(function (perm) {
+            const badge = document.createElement('span');
+            badge.className = 'bg-slate-900 border border-slate-700 text-slate-200 px-2.5 py-1 rounded-lg text-[11px] font-mono';
+            badge.textContent = perm;
+            listEl.appendChild(badge);
+        });
     }
-    document.addEventListener('DOMContentLoaded', toggleStationSelect);
+
+    document.addEventListener('DOMContentLoaded', updateRoleUI);
 </script>
 @endsection

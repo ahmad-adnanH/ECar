@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Charger;
 use App\Models\ChargingSession;
 use App\Models\Connector;
+use App\Models\Notification;
 use App\Models\Payment;
 use App\Models\Report;
 use App\Models\Reservation;
@@ -40,6 +41,18 @@ class EvPortalController extends Controller
         }
 
         $user = auth()->user();
+
+        if ($request->get('page') === 'notifications') {
+            Notification::where('user_id', $user->id)
+                ->where(function ($q) {
+                    $q->where('is_read', false)->orWhereNull('is_read');
+                })
+                ->update([
+                    'is_read' => true,
+                    'read_at' => now(),
+                ]);
+        }
+
         $user->no_show_count = $this->getConsecutiveNoShowCount($user->id);
 
         $vehicles = Vehicle::where('user_id', $user->id)->get();
